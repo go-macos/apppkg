@@ -201,5 +201,8 @@ func validVersion(s string) error {
 			return specErr("os version %q", s)
 		}
 	}
+	if s[0] == '.' || s[len(s)-1] == '.' || strings.Contains(s, "..") {
+		return specErr("os version %q", s)
+	}
 	return nil
 }

@@ -243,8 +243,13 @@ func checkTree(app string, lim Limits) error {
 			if filepath.IsAbs(tgt) {
 				return specErr("%s: absolute symlink %q", p, tgt)
 			}
-			abs := filepath.Clean(filepath.Join(filepath.Dir(p), tgt))
-			r, err := filepath.Rel(root, evalLoose(abs, root, app))
+			// Follow every link on the way, as the OS does: a textual
+			// clean of "up/../.." is wrong once "up" is itself a link.
+			real, err := evalSymlinks(p)
+			if err != nil {
+				return specWrap(err, "%s: symlink %q does not resolve", p, tgt)
+			}
+			r, err := filepath.Rel(root, real)
 			if err != nil || r == ".." || strings.HasPrefix(r, ".."+string(filepath.Separator)) {
 				return specErr("%s: symlink %q leaves the bundle", p, tgt)
 			}
@@ -253,15 +258,6 @@ func checkTree(app string, lim Limits) error {
 		}
 		return nil
 	})
-}
-
-// evalLoose maps a cleaned path under app to the same path under the resolved
-// root, so the containment test compares like with like.
-func evalLoose(abs, root, app string) string {
-	if r, err := filepath.Rel(filepath.Clean(app), abs); err == nil {
-		return filepath.Join(root, r)
-	}
-	return abs
 }
 
 func (s *Spec) components() ([]Component, error) {
@@ -340,6 +336,9 @@ func Build(spec Spec) (err error) {
 		}
 		if err := validToken(c.Identifier); err != nil {
 			return specErr("identifier: %v", err)
+		}
+		if c.Identifier == "default" {
+			return specErr("identifier %q is reserved", c.Identifier)
 		}
 		if seenID[c.Identifier] {
 			return specErr("duplicate identifier %q", c.Identifier)

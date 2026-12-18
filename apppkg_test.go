@@ -293,6 +293,44 @@ func TestSymlinkRefusals(t *testing.T) {
 			t.Errorf("%s: err = %v, want ErrSpec", name, err)
 		}
 	}
+	// Message per case: an absolute link says so, a dangling one says so.
+	ab := makeApp(t, dir, "Abs2", "org.example.abs2", 1)
+	if err := os.Symlink("/etc/passwd", filepath.Join(ab, "Contents", "l")); err != nil {
+		t.Fatal(err)
+	}
+	if err := Build(Spec{Output: filepath.Join(dir, "abs2.pkg"), App: ab}); err == nil || !strings.Contains(err.Error(), "absolute symlink") {
+		t.Errorf("absolute: %v", err)
+	}
+	dg := makeApp(t, dir, "Dang", "org.example.dang", 1)
+	if err := os.Symlink("nowhere", filepath.Join(dg, "Contents", "l")); err != nil {
+		t.Fatal(err)
+	}
+	if err := Build(Spec{Output: filepath.Join(dir, "dang.pkg"), App: dg}); err == nil || !strings.Contains(err.Error(), "does not resolve") {
+		t.Errorf("dangling: %v", err)
+	}
+	// A chain: "up" is a link, so "up/../../secret" is not the text it seems.
+	chain := makeApp(t, dir, "Chain", "org.example.chain", 1)
+	if err := os.Symlink("..", filepath.Join(chain, "Contents", "up")); err != nil {
+		t.Fatal(err)
+	}
+	// Textually Contents/up/../.. is the bundle; really it is two levels above.
+	if err := os.Symlink("up/../..", filepath.Join(chain, "Contents", "esc")); err != nil {
+		t.Fatal(err)
+	}
+	err := Build(Spec{Output: filepath.Join(dir, "chain.pkg"), App: chain})
+	if !errors.Is(err, ErrSpec) || !strings.Contains(err.Error(), "leaves the bundle") {
+		t.Errorf("chain: err = %v, want a refusal naming the bundle", err)
+	}
+	// A reserved choice id and a malformed OS version are refused.
+	rs := makeApp(t, dir, "Res", "default", 1)
+	if err := Build(Spec{Output: filepath.Join(dir, "res.pkg"), App: rs}); !errors.Is(err, ErrSpec) || !strings.Contains(err.Error(), "reserved") {
+		t.Errorf("reserved id: %v", err)
+	}
+	for _, v := range []string{"...", ".1", "1.", "1..2"} {
+		if err := validVersion(v); err == nil {
+			t.Errorf("validVersion(%q) accepted", v)
+		}
+	}
 	// A symlink that stays inside is fine.
 	app := makeApp(t, dir, "Ok", "org.example.ok", 1)
 	if err := os.Symlink("MacOS", filepath.Join(app, "Contents", "link")); err != nil {

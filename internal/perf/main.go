@@ -26,16 +26,18 @@ import (
 // load1 reads the 1-minute load; a failing sysctl gives empty output, which
 // parseLoad refuses.
 func load1() (float64, error) {
-	out, _ := exec.Command("sysctl", "-n", "vm.loadavg").Output()
-	return parseLoad(string(out))
-}
-
-func parseLoad(out string) (float64, error) {
+	out := sysctlLoad()
 	f := strings.Fields(strings.Trim(out, "{} \n"))
 	if len(f) == 0 {
 		return 0, fmt.Errorf("no loadavg in %q", out)
 	}
 	return strconv.ParseFloat(f[0], 64)
+}
+
+// sysctlLoad is a seam so tests can feed load1 any output.
+var sysctlLoad = func() string {
+	out, _ := exec.Command("sysctl", "-n", "vm.loadavg").Output()
+	return string(out)
 }
 
 func median(d []time.Duration) time.Duration {

@@ -140,7 +140,9 @@ func distribution(s Spec, cs []distComponent, r resources) ([]byte, error) {
 	}
 	b.WriteString("/>\n")
 	if s.MinOSVersion != "" {
-		// Validated by Build; esc keeps a direct caller injection-safe.
+		if err := validVersion(s.MinOSVersion); err != nil {
+			return nil, err
+		}
 		fmt.Fprintf(&b, "    <allowed-os-versions>\n        <os-version min=\"%s\"/>\n    </allowed-os-versions>\n", esc(s.MinOSVersion))
 	}
 	// "Install for me only" needs no administrator: the user-home domain.

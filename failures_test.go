@@ -39,15 +39,33 @@ func TestValidators(t *testing.T) {
 	}
 }
 
-// TestDistributionEscapesVersion: distribution does not validate the OS
-// version (Build does) but never lets it break out of the attribute.
-func TestDistributionEscapesVersion(t *testing.T) {
-	b, err := distribution(Spec{Title: "t", MinOSVersion: `1"/><x`}, []distComponent{{Component: Component{Identifier: "a.b", Version: "1"}, File: "a.pkg"}}, resources{})
-	if err != nil {
-		t.Fatal(err)
+// TestEarlyChecks: a bad OS version is refused before any work area exists, and
+// distribution refuses it too when called on its own.
+func TestEarlyChecks(t *testing.T) {
+	dir := t.TempDir()
+	app := makeApp(t, dir, "Sample", "org.example.sample", 1)
+	swap(t, &mkdirTemp, func(string, string) (string, error) { return "", errBoom })
+	err := Build(Spec{Output: filepath.Join(dir, "x.pkg"), App: app, MinOSVersion: `13"`})
+	if errors.Is(err, errBoom) || !errors.Is(err, ErrSpec) {
+		t.Fatalf("err = %v, want the OS version refused first", err)
 	}
-	if strings.Contains(string(b), `"/><x`) || !strings.Contains(string(b), "&#34;") {
-		t.Errorf("unescaped OS version:\n%s", b)
+	_, err = distribution(Spec{Title: "t", MinOSVersion: `1"`}, []distComponent{{Component: Component{Identifier: "a.b", Version: "1"}, File: "a.pkg"}}, resources{})
+	if !errors.Is(err, ErrSpec) {
+		t.Fatalf("distribution accepted a bad OS version: %v", err)
+	}
+	err = Build(Spec{Output: filepath.Join(dir, "x.pkg"), App: app})
+	if !errors.Is(err, errBoom) {
+		t.Fatalf("err = %v, want the work area failure", err)
+	}
+}
+
+func TestEvalSymlinksFailure(t *testing.T) {
+	dir := t.TempDir()
+	app := makeApp(t, dir, "Sample", "org.example.sample", 1)
+	swap(t, &evalSymlinks, func(string) (string, error) { return "", errBoom })
+	err := Build(Spec{Output: filepath.Join(dir, "x.pkg"), App: app})
+	if !errors.Is(err, errBoom) || !errors.Is(err, ErrSpec) {
+		t.Fatalf("err = %v", err)
 	}
 }
 

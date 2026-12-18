@@ -31,8 +31,11 @@ func load1() (float64, error) {
 }
 
 func parseLoad(out string) (float64, error) {
-	first, _, _ := strings.Cut(strings.Trim(out, "{} \n"), " ")
-	return strconv.ParseFloat(first, 64) // "" (no output) is refused here
+	f := strings.Fields(strings.Trim(out, "{} \n"))
+	if len(f) == 0 {
+		return 0, fmt.Errorf("no loadavg in %q", out)
+	}
+	return strconv.ParseFloat(f[0], 64)
 }
 
 func median(d []time.Duration) time.Duration {

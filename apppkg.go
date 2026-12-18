@@ -143,11 +143,13 @@ func specWrap(cause error, format string, a ...any) error {
 // directory cannot produce (a file vanishing mid-walk, a work area that cannot
 // be created).
 var (
-	osMkdir     = os.Mkdir
-	osCreate    = os.Create
-	osWriteFile = os.WriteFile
-	osReadlink  = os.Readlink
-	entryInfo   = func(d fs.DirEntry) (fs.FileInfo, error) { return d.Info() }
+	osMkdir      = os.Mkdir
+	osCreate     = os.Create
+	osWriteFile  = os.WriteFile
+	osReadlink   = os.Readlink
+	evalSymlinks = filepath.EvalSymlinks
+	mkdirTemp    = os.MkdirTemp
+	entryInfo    = func(d fs.DirEntry) (fs.FileInfo, error) { return d.Info() }
 )
 
 // defaultEpoch is 2001-01-01T00:00:00Z, Apple's reference date.
@@ -204,9 +206,10 @@ func checkTree(app string, lim Limits) error {
 	if !st.IsDir() {
 		return specErr("%s is not a directory", app)
 	}
-	// Lstat just succeeded, so the path resolves; "" (on a race) makes every
-	// symlink look like it leaves the bundle, which refuses.
-	root, _ := filepath.EvalSymlinks(app)
+	root, err := evalSymlinks(app)
+	if err != nil {
+		return specWrap(err, "%s", app)
+	}
 	var files int
 	var bytes int64
 	return filepath.WalkDir(app, func(p string, d fs.DirEntry, err error) error {
@@ -299,7 +302,7 @@ func Build(spec Spec) (err error) {
 	}
 	// The work area lives beside the output, never in a volatile directory.
 	outDir := filepath.Dir(spec.Output)
-	work, err := os.MkdirTemp(outDir, ".apppkg-*")
+	work, err := mkdirTemp(outDir, ".apppkg-*")
 	if err != nil {
 		return err
 	}

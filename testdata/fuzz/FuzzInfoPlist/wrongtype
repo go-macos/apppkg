@@ -1,0 +1,2 @@
+go test fuzz v1
+[]byte("<plist><dict><key>CFBundleIdentifier</key><integer>1</integer></dict></plist>")

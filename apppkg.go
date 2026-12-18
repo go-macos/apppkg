@@ -134,6 +134,22 @@ func specErr(format string, a ...any) error {
 	return fmt.Errorf("%w: %s", ErrSpec, fmt.Sprintf(format, a...))
 }
 
+// specWrap is specErr that keeps the cause reachable with errors.Is.
+func specWrap(cause error, format string, a ...any) error {
+	return fmt.Errorf("%w: %s: %w", ErrSpec, fmt.Sprintf(format, a...), cause)
+}
+
+// File-system seams: tests replace them to reach failures that a real
+// directory cannot produce (a file vanishing mid-walk, a work area that cannot
+// be created).
+var (
+	osMkdir     = os.Mkdir
+	osCreate    = os.Create
+	osWriteFile = os.WriteFile
+	osReadlink  = os.Readlink
+	entryInfo   = func(d fs.DirEntry) (fs.FileInfo, error) { return d.Info() }
+)
+
 // defaultEpoch is 2001-01-01T00:00:00Z, Apple's reference date.
 var defaultEpoch = time.Date(2001, 1, 1, 0, 0, 0, 0, time.UTC)
 
@@ -144,7 +160,7 @@ type bundleInfo struct {
 func readBundleInfo(app string) (bundleInfo, error) {
 	b, err := readLimited(filepath.Join(app, "Contents", "Info.plist"), 4<<20)
 	if err != nil {
-		return bundleInfo{}, specErr("%s: %v", app, err)
+		return bundleInfo{}, specWrap(err, "%s: read Info.plist", app)
 	}
 	var m struct {
 		ID      string `plist:"CFBundleIdentifier"`
@@ -152,7 +168,7 @@ func readBundleInfo(app string) (bundleInfo, error) {
 		Name    string `plist:"CFBundleName"`
 	}
 	if _, err := plist.Unmarshal(b, &m); err != nil {
-		return bundleInfo{}, specErr("%s: Info.plist: %v", app, err)
+		return bundleInfo{}, specWrap(err, "%s: parse Info.plist", app)
 	}
 	name := m.Name
 	if name == "" {
@@ -183,20 +199,19 @@ func readLimited(path string, max int64) ([]byte, error) {
 func checkTree(app string, lim Limits) error {
 	st, err := os.Lstat(app)
 	if err != nil {
-		return specErr("%v", err)
+		return specWrap(err, "%s", app)
 	}
 	if !st.IsDir() {
 		return specErr("%s is not a directory", app)
 	}
-	root, err := filepath.EvalSymlinks(app)
-	if err != nil {
-		return specErr("%v", err)
-	}
+	// Lstat just succeeded, so the path resolves; "" (on a race) makes every
+	// symlink look like it leaves the bundle, which refuses.
+	root, _ := filepath.EvalSymlinks(app)
 	var files int
 	var bytes int64
 	return filepath.WalkDir(app, func(p string, d fs.DirEntry, err error) error {
 		if err != nil {
-			return specErr("%v", err)
+			return specWrap(err, "walk %s", app)
 		}
 		files++
 		if files > lim.MaxFiles {
@@ -209,18 +224,18 @@ func checkTree(app string, lim Limits) error {
 		switch t := d.Type(); {
 		case t.IsDir():
 		case t.IsRegular():
-			info, err := d.Info()
+			info, err := entryInfo(d)
 			if err != nil {
-				return specErr("%v", err)
+				return specWrap(err, "stat %s", p)
 			}
 			bytes += info.Size()
 			if bytes > lim.MaxBytes {
 				return specErr("%s: more than %d bytes", app, lim.MaxBytes)
 			}
 		case t&fs.ModeSymlink != 0:
-			tgt, err := os.Readlink(p)
+			tgt, err := osReadlink(p)
 			if err != nil {
-				return specErr("%v", err)
+				return specWrap(err, "readlink %s", p)
 			}
 			if filepath.IsAbs(tgt) {
 				return specErr("%s: absolute symlink %q", p, tgt)
@@ -290,7 +305,7 @@ func Build(spec Spec) (err error) {
 	}
 	defer func() { _ = os.RemoveAll(work) }()
 	resDir := filepath.Join(work, "Resources")
-	if err := os.Mkdir(resDir, 0o755); err != nil {
+	if err := osMkdir(resDir, 0o755); err != nil {
 		return err
 	}
 
@@ -339,7 +354,7 @@ func Build(spec Spec) (err error) {
 		}
 		pkgName := fmt.Sprintf("%d-%s.pkg", i, safeName(c.Identifier))
 		pkgPath := filepath.Join(work, pkgName)
-		f, err := os.Create(pkgPath)
+		f, err := osCreate(pkgPath)
 		if err != nil {
 			return err
 		}
@@ -370,7 +385,7 @@ func Build(spec Spec) (err error) {
 	}
 
 	tmpOut := filepath.Join(work, "out.pkg")
-	out, err := os.Create(tmpOut)
+	out, err := osCreate(tmpOut)
 	if err != nil {
 		return err
 	}

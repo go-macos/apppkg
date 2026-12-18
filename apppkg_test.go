@@ -220,28 +220,45 @@ func TestRefusals(t *testing.T) {
 	}
 	huge := writeFile(t, filepath.Join(dir, "huge.txt"), strings.Repeat("x", 2000))
 
+	exe := writeFile(t, filepath.Join(dir, "l.exe"), "x")
+	png := writeFile(t, filepath.Join(dir, "b.png"), "x")
+	noID := makeApp(t, dir, "NoID", "", 1)
+	junk := makeApp(t, dir, "Junk", "org.example.junk", 1)
+	writeFile(t, filepath.Join(junk, "Contents", "Info.plist"), "not a plist")
+	var sixtyFive []Component
+	for i := 0; i < 65; i++ {
+		sixtyFive = append(sixtyFive, Component{App: good})
+	}
+
 	cases := []struct {
 		name string
 		spec Spec
+		want string
 	}{
-		{"no output", Spec{App: good}},
-		{"no app", Spec{Output: out()}},
-		{"not a directory", Spec{Output: out(), App: huge}},
-		{"missing", Spec{Output: out(), App: filepath.Join(dir, "nope.app")}},
-		{"no Info.plist", Spec{Output: out(), App: noPlist}},
-		{"too many bytes", Spec{Output: out(), App: big, Limits: Limits{MaxBytes: 1000}}},
-		{"too many files", Spec{Output: out(), App: many, Limits: Limits{MaxFiles: 5}}},
-		{"too deep", Spec{Output: out(), App: deep, Limits: Limits{MaxDepth: 3}}},
-		{"resource too big", Spec{Output: out(), App: good, License: huge, Limits: Limits{MaxResource: 1000}}},
-		{"resource extension", Spec{Output: out(), App: good, License: writeFile(t, filepath.Join(dir, "l.exe"), "x")}},
-		{"background extension", Spec{Output: out(), App: good, Background: huge}},
-		{"bad alignment", Spec{Output: out(), App: good, Background: writeFile(t, filepath.Join(dir, "b.png"), "x"), BackgroundAlignment: "up"}},
-		{"bad identifier", Spec{Output: out(), App: good, Identifier: `a"b`}},
-		{"relative location", Spec{Output: out(), App: good, InstallLocation: "Applications"}},
-		{"bad os version", Spec{Output: out(), App: good, MinOSVersion: `13"`}},
-		{"bad arch", Spec{Output: out(), App: good, HostArchitectures: "z80"}},
-		{"duplicate id", Spec{Output: out(), Components: []Component{{App: good}, {App: good}}}},
-		{"app-only field on components", Spec{Output: out(), Identifier: "x.y", Components: []Component{{App: good}}}},
+		{"no output", Spec{App: good}, "Output is empty"},
+		{"no app", Spec{Output: out()}, "no application"},
+		{"not a directory", Spec{Output: out(), App: huge}, "is not a directory"},
+		{"missing", Spec{Output: out(), App: filepath.Join(dir, "nope.app")}, "nope.app"},
+		{"no Info.plist", Spec{Output: out(), App: noPlist}, "read Info.plist"},
+		{"junk Info.plist", Spec{Output: out(), App: junk}, "parse Info.plist"},
+		{"no bundle identifier", Spec{Output: out(), App: noID}, "no identifier or version"},
+		{"too many bytes", Spec{Output: out(), App: big, Limits: Limits{MaxBytes: 1000}}, "more than 1000 bytes"},
+		{"too many files", Spec{Output: out(), App: many, Limits: Limits{MaxFiles: 5}}, "more than 5 entries"},
+		{"too deep", Spec{Output: out(), App: deep, Limits: Limits{MaxDepth: 3}}, "deeper than 3"},
+		{"resource too big", Spec{Output: out(), App: good, License: huge, Limits: Limits{MaxResource: 1000}}, "larger than"},
+		{"welcome extension", Spec{Output: out(), App: good, Welcome: exe}, "welcome"},
+		{"readme extension", Spec{Output: out(), App: good, ReadMe: exe}, "readme"},
+		{"resource extension", Spec{Output: out(), App: good, License: exe}, "license"},
+		{"conclusion extension", Spec{Output: out(), App: good, Conclusion: exe}, "conclusion"},
+		{"background extension", Spec{Output: out(), App: good, Background: huge}, "background"},
+		{"bad alignment", Spec{Output: out(), App: good, Background: png, BackgroundAlignment: "up"}, "alignment"},
+		{"bad identifier", Spec{Output: out(), App: good, Identifier: `a"b`}, "not allowed"},
+		{"relative location", Spec{Output: out(), App: good, InstallLocation: "Applications"}, "not absolute"},
+		{"bad os version", Spec{Output: out(), App: good, MinOSVersion: `13"`}, "os version"},
+		{"bad arch", Spec{Output: out(), App: good, HostArchitectures: "z80"}, "host architecture"},
+		{"duplicate id", Spec{Output: out(), Components: []Component{{App: good}, {App: good}}}, "duplicate identifier"},
+		{"app-only field on components", Spec{Output: out(), Identifier: "x.y", Components: []Component{{App: good}}}, "apply to App"},
+		{"65 components", Spec{Output: out(), Components: sixtyFive}, "more than 64"},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
@@ -250,7 +267,10 @@ func TestRefusals(t *testing.T) {
 				t.Fatal("accepted")
 			}
 			if !errors.Is(err, ErrSpec) {
-				t.Logf("non-ErrSpec refusal: %v", err)
+				t.Errorf("not an ErrSpec refusal: %v", err)
+			}
+			if !strings.Contains(err.Error(), c.want) {
+				t.Errorf("error %q lacks %q", err, c.want)
 			}
 			if _, serr := os.Stat(c.spec.Output); serr == nil {
 				t.Error("a refused build left an output")

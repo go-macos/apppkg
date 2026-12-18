@@ -7,7 +7,6 @@ import (
 	"bytes"
 	"encoding/xml"
 	"fmt"
-	"os"
 	"path/filepath"
 	"strings"
 )
@@ -45,7 +44,7 @@ func stage(role, src, dir string, lim Limits, allowed func(ext string) bool) (st
 		return "", specErr("%s: %v", role, err)
 	}
 	name := role + ext
-	if err := os.WriteFile(filepath.Join(dir, name), b, 0o644); err != nil {
+	if err := osWriteFile(filepath.Join(dir, name), b, 0o644); err != nil {
 		return "", err
 	}
 	return name, nil
@@ -141,9 +140,7 @@ func distribution(s Spec, cs []distComponent, r resources) ([]byte, error) {
 	}
 	b.WriteString("/>\n")
 	if s.MinOSVersion != "" {
-		if err := validVersion(s.MinOSVersion); err != nil {
-			return nil, err
-		}
+		// Validated by Build; esc keeps a direct caller injection-safe.
 		fmt.Fprintf(&b, "    <allowed-os-versions>\n        <os-version min=\"%s\"/>\n    </allowed-os-versions>\n", esc(s.MinOSVersion))
 	}
 	// "Install for me only" needs no administrator: the user-home domain.

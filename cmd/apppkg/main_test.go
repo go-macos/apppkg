@@ -53,15 +53,26 @@ func TestBuild(t *testing.T) {
 func TestErrors(t *testing.T) {
 	dir := t.TempDir()
 	app := writeApp(t, dir)
-	for name, args := range map[string][]string{
-		"no args":       {},
-		"no output":     {app},
-		"bad flag":      {"--nope", app},
-		"missing app":   {"-o", filepath.Join(dir, "x.pkg"), filepath.Join(dir, "none.app")},
-		"bad extension": {"-o", filepath.Join(dir, "y.pkg"), "--license", app, app},
+	for name, c := range map[string]struct {
+		args []string
+		want string
+	}{
+		"no args":       {nil, "accepts 1 arg"},
+		"no output":     {[]string{app}, "--output is required"},
+		"bad flag":      {[]string{"--nope", app}, "unknown flag"},
+		"missing app":   {[]string{"-o", filepath.Join(dir, "x.pkg"), filepath.Join(dir, "none.app")}, "none.app"},
+		"bad extension": {[]string{"-o", filepath.Join(dir, "y.pkg"), "--license", app, app}, "unsupported extension"},
 	} {
-		if _, _, err := run(args...); err == nil {
+		so, _, err := run(c.args...)
+		if err == nil {
 			t.Errorf("%s: accepted", name)
+			continue
+		}
+		if !strings.Contains(err.Error(), c.want) {
+			t.Errorf("%s: error %q lacks %q", name, err, c.want)
+		}
+		if so != "" {
+			t.Errorf("%s: wrote %q to stdout", name, so)
 		}
 	}
 }

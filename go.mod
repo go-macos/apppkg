@@ -4,7 +4,7 @@ go 1.27.5
 
 require (
 	github.com/deploymenttheory/go-macos-pkg v0.8.0
-	github.com/go-hamadryad/hamadryad v0.18.0
+	github.com/go-hamadryad/hamadryad v0.19.2
 	howett.net/plist v1.0.1
 )
 
